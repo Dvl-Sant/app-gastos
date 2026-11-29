@@ -109,6 +109,13 @@ export class ExpensesService {
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
                     [userId, expenseId, data.account_id, dueDate, cutDate, data.total_amount, isPaid ? data.total_amount : 0, isPaid]
                 );
+                // En efectivo/débito el gasto pagado sale del saldo de esa cuenta al instante
+                if (isPaid) {
+                    await client.query('UPDATE accounts SET balance = balance - $1::numeric WHERE id = $2', [
+                        data.total_amount,
+                        data.account_id,
+                    ]);
+                }
             } else if (type === 'msi') {
                 if (account.type !== 'credito' || !account.cut_off_day) {
                     throw new HttpError(400, 'Los gastos a meses (MSI) requieren una tarjeta de crédito con día de corte');
@@ -370,6 +377,32 @@ export class ExpensesService {
             // Estado final del gasto tras aplicar los cambios
             const next = { ...existing, ...(data as Record<string, unknown>) };
 
+            // Único pagado en efectivo/débito: si cambia el monto, ajusta el saldo
+            if (
+                existing.expense_type === 'unico' &&
+                existing.is_paid &&
+                existing.account_id &&
+                data.total_amount !== undefined &&
+                toNum(data.total_amount) !== toNum(existing.total_amount)
+            ) {
+                const { rows: accTypeRows } = await client.query(
+                    "SELECT type FROM accounts WHERE id = $1 AND type IN ('efectivo','debito')",
+                    [existing.account_id]
+                );
+                if (accTypeRows[0]) {
+                    const delta = toNum(data.total_amount) - toNum(existing.total_amount);
+                    await client.query('UPDATE accounts SET balance = balance - $1::numeric WHERE id = $2', [
+                        delta,
+                        existing.account_id,
+                    ]);
+                    // Sincroniza la mensualidad pagada con el nuevo monto
+                    await client.query(
+                        `UPDATE dues SET amount = $1, paid_amount = $1 WHERE expense_id = $2 AND is_paid = true`,
+                        [toNum(data.total_amount), existing.id]
+                    );
+                }
+            }
+
             const scheduleChanged =
                 (existing.expense_type === 'recurrente' &&
                     (data.monthly_payment !== undefined || data.due_day !== undefined)) ||
@@ -482,8 +515,96 @@ export class ExpensesService {
         }
     }
 
+    /**
+     * Auto-cargo en efectivo/débito: toda mensualidad vencida y sin pagar
+     * en estas cuentas se descuenta del saldo y se marca pagada (con
+     * registro en payments para trazabilidad). Idempotente.
+     */
+    static async settleAccountDues(userId: number): Promise<void> {
+        const today = todayISO();
+        const client = await getClient();
+        try {
+            await client.query('BEGIN');
+            const { rows: dues } = await client.query(
+                `SELECT d.id, d.amount, d.paid_amount, d.account_id
+                 FROM dues d JOIN accounts a ON a.id = d.account_id
+                 WHERE d.user_id = $1 AND d.is_paid = false AND d.due_date <= $2
+                   AND a.type IN ('efectivo','debito')
+                 ORDER BY d.due_date ASC FOR UPDATE`,
+                [userId, today]
+            );
+            for (const due of dues) {
+                const pending = toNum(due.amount) - toNum(due.paid_amount);
+                if (pending <= 0) {
+                    await client.query('UPDATE dues SET is_paid = true WHERE id = $1', [due.id]);
+                    continue;
+                }
+                await client.query('UPDATE accounts SET balance = balance - $1::numeric WHERE id = $2', [pending, due.account_id]);
+                await client.query('UPDATE dues SET paid_amount = amount, is_paid = true WHERE id = $1', [due.id]);
+                await client.query(
+                    `INSERT INTO payments (user_id, account_id, due_id, amount, note)
+                     VALUES ($1, $2, $3, $4, $5)`,
+                    [userId, due.account_id, due.id, pending, 'Cargo automático (efectivo/débito)']
+                );
+            }
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    /** Revierte el cargo de un único pagado en efectivo/débito (al eliminar). */
+    private static async refundUniquePaid(
+        client: PoolClient,
+        userId: number,
+        expenseId: number,
+        accountId: number,
+        totalAmount: number
+    ): Promise<void> {
+        const { rows: accRows } = await client.query(
+            "SELECT type FROM accounts WHERE id = $1 AND user_id = $2 AND type IN ('efectivo','debito')",
+            [accountId, userId]
+        );
+        if (!accRows[0]) return;
+        const { rows: dueRows } = await client.query(
+            `SELECT COALESCE(SUM(paid_amount), 0) AS paid FROM dues
+             WHERE expense_id = $1 AND is_paid = true`,
+            [expenseId]
+        );
+        const refund = Math.min(toNum(dueRows[0].paid), totalAmount);
+        if (refund > 0) {
+            await client.query('UPDATE accounts SET balance = balance + $1::numeric WHERE id = $2', [refund, accountId]);
+        }
+    }
+
     static async remove(id: number, userId: number): Promise<boolean> {
-        const { rowCount } = await pool.query('DELETE FROM expenses WHERE id = $1 AND user_id = $2', [id, userId]);
-        return (rowCount ?? 0) > 0;
+        const client = await getClient();
+        try {
+            await client.query('BEGIN');
+            const { rows: expRows } = await client.query(
+                'SELECT * FROM expenses WHERE id = $1 AND user_id = $2 FOR UPDATE',
+                [id, userId]
+            );
+            const existing = expRows[0];
+            if (!existing) {
+                await client.query('ROLLBACK');
+                return false;
+            }
+            // Único pagado en efectivo/débito: se devolvió el cargo automático al eliminarlo
+            if (existing.expense_type === 'unico' && existing.is_paid && existing.account_id) {
+                await this.refundUniquePaid(client, userId, id, existing.account_id, toNum(existing.total_amount));
+            }
+            await client.query('DELETE FROM expenses WHERE id = $1 AND user_id = $2', [id, userId]);
+            await client.query('COMMIT');
+            return true;
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 }

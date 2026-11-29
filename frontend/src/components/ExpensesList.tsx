@@ -134,7 +134,13 @@ export default function ExpensesList({ expenses, loading, onPay, onEdit, onDelet
             columns={columns}
             dataSource={expenses}
             loading={loading}
-            pagination={false}
+            pagination={{
+                pageSize: 10,
+                hideOnSinglePage: true,
+                showSizeChanger: true,
+                pageSizeOptions: [10, 20, 50],
+                showTotal: (total, range) => `${range[0]}-${range[1]} de ${total} gastos`,
+            }}
             size="middle"
             scroll={{ x: 'max-content' }}
             locale={{ emptyText: 'No hay gastos declarados todavía.' }}
