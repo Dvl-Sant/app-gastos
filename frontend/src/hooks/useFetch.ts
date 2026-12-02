@@ -130,8 +130,14 @@ export const api = {
         removePayment: (id: number) => apiFetch<{ amount: number }>(`/loans/payments/${id}`, { method: 'DELETE' }),
     },
     transfers: {
-        create: (body: { from_account_id: number; to_account_id: number; amount: number; note?: string }) =>
-            apiFetch<unknown>('/transfers', { method: 'POST', body: JSON.stringify(body) }),
+        create: (body: {
+            origin_kind: 'savings' | 'account';
+            origin_account_id?: number;
+            destination_kind: 'savings' | 'account';
+            destination_account_id?: number;
+            amount: number;
+            note?: string;
+        }) => apiFetch<unknown>('/transfers', { method: 'POST', body: JSON.stringify(body) }),
     },
     shared: {
         summary: () => apiFetch<import('../types').SharedAlert[]>('/shared/summary'),

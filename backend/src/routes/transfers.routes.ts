@@ -6,7 +6,10 @@ const router = Router();
 
 router.post(
     '/',
-    validateBody(['from_account_id', 'to_account_id', 'amount', 'note'], ['from_account_id', 'to_account_id', 'amount']),
+    validateBody(
+        ['origin_kind', 'origin_account_id', 'destination_kind', 'destination_account_id', 'amount', 'note'],
+        ['origin_kind', 'destination_kind', 'amount']
+    ),
     TransfersController.create
 );
 

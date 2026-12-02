@@ -4,8 +4,10 @@ import type { Account } from '../types';
 import { formatCurrency } from '../utils/format';
 
 export interface TransferFormValues {
-    from_account_id: number;
-    to_account_id: number;
+    origin_kind: 'account';
+    origin_account_id: number;
+    destination_kind: 'account';
+    destination_account_id: number;
     amount: number;
     note?: string;
 }
@@ -14,12 +16,12 @@ interface Props {
     open: boolean;
     accounts: Account[];
     onCancel: () => void;
-    onSubmit: (values: { from_account_id: number; to_account_id: number; amount: number; note?: string }) => Promise<void>;
+    onSubmit: (values: TransferFormValues) => Promise<void>;
 }
 
 /** Traspaso libre entre dos cuentas propias. */
 export default function TransferBetweenAccountsModal({ open, accounts, onCancel, onSubmit }: Props) {
-    const [form] = Form.useForm<{ from_account_id: number; to_account_id: number; amount: number; note?: string }>();
+    const [form] = Form.useForm<TransferFormValues>();
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -32,8 +34,8 @@ export default function TransferBetweenAccountsModal({ open, accounts, onCancel,
         if (!open) return;
         setError(null);
         form.setFieldsValue({
-            from_account_id: accounts.find((a) => a.type === 'efectivo')?.id,
-            to_account_id: undefined,
+            origin_account_id: accounts.find((a) => a.type === 'efectivo')?.id,
+            destination_account_id: undefined,
             amount: undefined,
             note: undefined,
         });
@@ -41,7 +43,7 @@ export default function TransferBetweenAccountsModal({ open, accounts, onCancel,
 
     const handleOk = async () => {
         const values = await form.validateFields();
-        if (values.from_account_id === values.to_account_id) {
+        if (values.origin_account_id === values.destination_account_id) {
             setError('El origen y el destino no pueden ser la misma cuenta');
             return;
         }
@@ -68,14 +70,14 @@ export default function TransferBetweenAccountsModal({ open, accounts, onCancel,
         >
             <Form form={form} layout="vertical" className="mt-4" requiredMark={false}>
                 <Form.Item
-                    name="from_account_id"
+                    name="origin_account_id"
                     label="Sacar de"
                     rules={[{ required: true, message: 'Selecciona la cuenta de origen' }]}
                 >
                     <Select options={options} placeholder="Cuenta de origen" />
                 </Form.Item>
                 <Form.Item
-                    name="to_account_id"
+                    name="destination_account_id"
                     label="Entrar a"
                     rules={[{ required: true, message: 'Selecciona la cuenta de destino' }]}
                 >

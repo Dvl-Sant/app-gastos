@@ -175,6 +175,32 @@ export class HistoryService {
             [userId, ...rangeParams]
         );
 
-        return { groups: result, inflows, loans_given: loansGiven };
+        // Traspasos entre cuentas (incluye ahorros como origen o destino)
+        const transfersRange = hasRange ? ' AND at.created_at::date BETWEEN $2 AND $3' : '';
+        const { rows: accountTransfers } = await pool.query(
+            `SELECT at.id, at.amount, at.note, at.created_at,
+                    fa.name AS from_name, ta.name AS to_name
+             FROM account_transfers at
+             LEFT JOIN accounts fa ON fa.id = at.from_account_id
+             LEFT JOIN accounts ta ON ta.id = at.to_account_id
+             WHERE at.user_id = $1${transfersRange}
+             ORDER BY at.created_at DESC
+             LIMIT 200`,
+            [userId, ...rangeParams]
+        );
+
+        return {
+            groups: result,
+            inflows,
+            loans_given: loansGiven,
+            transfers: accountTransfers.map((t) => ({
+                id: t.id,
+                amount: t.amount,
+                note: t.note,
+                created_at: t.created_at,
+                from_name: t.from_name ?? 'Ahorros',
+                to_name: t.to_name ?? 'Ahorros',
+            })),
+        };
     }
 }

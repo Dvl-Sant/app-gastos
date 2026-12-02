@@ -14,7 +14,7 @@ import ExpensesList from '../components/ExpensesList';
 import IncomesTable from '../components/IncomesTable';
 import ExpenseModal from '../components/ExpenseModal';
 import IncomeModal from '../components/IncomeModal';
-import SavingsModal, { type SavingsFormValues, type TransferFormValues } from '../components/SavingsModal';
+import SavingsModal, { type SavingsFormValues, type TransferValues } from '../components/SavingsModal';
 import PaymentModal from '../components/PaymentModal';
 import type { PaymentSourceInput } from '../hooks/useFetch';
 import { api, useFetch } from '../hooks/useFetch';
@@ -137,10 +137,10 @@ export default function DashboardPage() {
         }
     };
 
-    const submitTransfer = async (values: TransferFormValues) => {
+    const submitTransfer = async (values: TransferValues) => {
         try {
-            await api.savings.transfer(values);
-            message.success('Traspaso a ahorros registrado');
+            await api.transfers.create(values);
+            message.success('Traspaso registrado');
             setSavingsModalOpen(false);
             refreshAll();
         } catch (e) {

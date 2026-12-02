@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Alert, App as AntApp, Button, Drawer, Segmented, Skeleton, Statistic } from 'antd';
 import { motion } from 'framer-motion';
-import { Plus } from 'lucide-react';
+import { Plus, Wallet } from 'lucide-react';
 import cardsWallet from '../assets/cards-wallet.svg';
 import AppHeader from '../components/AppHeader';
 import CreditCardVisual from '../components/CreditCardVisual';
@@ -11,6 +11,7 @@ import AccountModal from '../components/AccountModal';
 import ExpenseModal from '../components/ExpenseModal';
 import PaymentModal from '../components/PaymentModal';
 import TransferBetweenAccountsModal, { type TransferFormValues } from '../components/TransferBetweenAccountsModal';
+import SavingsModal, { type SavingsFormValues, type TransferValues as SavingsTransferValues } from '../components/SavingsModal';
 import type { PaymentSourceInput } from '../hooks/useFetch';
 import { api, useFetch } from '../hooks/useFetch';
 import type { Account, Due, Expense } from '../types';
@@ -36,6 +37,7 @@ export default function AccountsPage() {
     const [sortMode, setSortMode] = useState<'pago' | 'creacion'>('pago');
     const categories = useFetch(api.expenseCategories.list);
     const banks = useFetch(api.banks.list);
+    const [savingsModalOpen, setSavingsModalOpen] = useState(false);
     const [transferOpen, setTransferOpen] = useState(false);
 
     const sortedAccounts = useMemo(() => {
@@ -171,6 +173,29 @@ export default function AccountsPage() {
         }
     };
 
+    const submitSetSavings = async (values: SavingsFormValues) => {
+        try {
+            await api.savings.update(values);
+            message.success('Ahorros actualizados');
+            setSavingsModalOpen(false);
+            await savings.reload();
+        } catch (e) {
+            handleError(e);
+        }
+    };
+
+    const submitSavingsTransfer = async (values: SavingsTransferValues) => {
+        try {
+            await api.transfers.create(values);
+            message.success('Traspaso realizado');
+            setSavingsModalOpen(false);
+            await savings.reload();
+            await accounts.reload();
+        } catch (e) {
+            handleError(e);
+        }
+    };
+
     const submitEditExpense = async (payload: Record<string, unknown>, editingId: number | null) => {
         if (!editingId) return;
         try {
@@ -225,6 +250,38 @@ export default function AccountsPage() {
                         </Button>
                     </div>
                 </div>
+
+                {/* Ahorros */}
+                {savings.data && (
+                    <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
+                        <div className="flex items-center justify-between mb-3">
+                            <h4 className="text-sm font-bold uppercase tracking-wide text-slate-500">Ahorros</h4>
+                            <Button size="small" icon={<Plus className="w-3.5 h-3.5" />} onClick={() => setSavingsModalOpen(true)}>
+                                Administrar
+                            </Button>
+                        </div>
+                        <div className="bg-white rounded-xl border border-border-subtle shadow-sm p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <span className="text-sm font-bold text-slate-900">Total en ahorros</span>
+                                <span className="text-lg font-extrabold text-primary">{formatCurrency(savings.data.total_amount)}</span>
+                            </div>
+                            {(savings.data.total_amount && Number(savings.data.total_amount) !== Number(savings.data.total_amount)) && null}
+                            {sortedAccounts
+                                .filter((a) => a.linked_to_savings)
+                                .map((a) => (
+                                    <div key={a.id} className="flex items-center justify-between text-xs bg-slate-50 rounded-lg px-3 py-2">
+                                        <span className="font-semibold text-slate-600 flex items-center gap-1.5">
+                                            <Wallet className="w-3.5 h-3.5 text-primary" /> {a.name} (débito vinculada)
+                                        </span>
+                                        <span className="font-bold text-primary">{formatCurrency(a.balance)}</span>
+                                    </div>
+                                ))}
+                            <p className="text-[10px] text-slate-400">
+                                Los débitos vinculadas cuentan como parte de tus ahorros totales; puedes sacar de ahorros hacia una tarjeta cuando lo necesites.
+                            </p>
+                        </div>
+                    </motion.section>
+                )}
 
                 {accounts.loading ? (
                     <Skeleton active paragraph={{ rows: 4 }} />
@@ -363,6 +420,14 @@ export default function AccountsPage() {
                 )}
             </Drawer>
 
+            <SavingsModal
+                open={savingsModalOpen}
+                current={savings.data}
+                accounts={accounts.data ?? []}
+                onCancel={() => setSavingsModalOpen(false)}
+                onSetTotal={submitSetSavings}
+                onTransfer={submitSavingsTransfer}
+            />
             <AccountModal
                 open={accountModalOpen}
                 editing={editingAccount}

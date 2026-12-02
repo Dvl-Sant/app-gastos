@@ -125,6 +125,33 @@ export default function HistoryPage() {
                             </motion.section>
                         )}
 
+                        {/* Traspasos entre cuentas */}
+                        {(data?.transfers ?? []).length > 0 && (
+                            <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+                                <div className="bg-white rounded-xl border border-border-subtle overflow-hidden shadow-sm">
+                                    <div className="bg-primary/5 px-6 py-4 border-b border-border-subtle">
+                                        <h3 className="text-base font-bold text-primary">Traspasos entre cuentas</h3>
+                                    </div>
+                                    <div className="divide-y divide-slate-50">
+                                        {(data?.transfers ?? []).map((t) => (
+                                            <div key={`tr-${t.id}`} className="flex items-center justify-between px-4 py-3">
+                                                <div className="min-w-0">
+                                                    <p className="font-bold text-slate-900 text-sm">
+                                                        {t.from_name} <span className="text-slate-400 mx-1">→</span> {t.to_name}
+                                                    </p>
+                                                    <p className="text-[11px] text-slate-400 font-medium">
+                                                        {new Date(t.created_at).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                                        {t.note ? ` • ${t.note}` : ''}
+                                                    </p>
+                                                </div>
+                                                <span className="font-bold text-slate-700 whitespace-nowrap">{formatCurrency(t.amount)}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </motion.section>
+                        )}
+
                         {/* Grupos de salidas (pagos por cuenta + traspasos) */}
                         {(data?.groups ?? []).length === 0 && (data?.inflows ?? []).length === 0 && (
                             <p className="text-slate-500 italic text-center w-full py-8">No hay movimientos en este rango.</p>

@@ -208,10 +208,20 @@ export interface LoanGiven {
     account_name: string | null;
 }
 
+export interface AccountTransfer {
+    id: number;
+    amount: string;
+    note: string | null;
+    created_at: string;
+    from_name: string;
+    to_name: string;
+}
+
 export interface HistoryResponse {
     groups: HistoryGroup[];
     inflows: InflowEntry[];
     loans_given: LoanGiven[];
+    transfers: AccountTransfer[];
 }
 
 // --- Préstamos ---
